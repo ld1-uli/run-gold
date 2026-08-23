@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Évasion de la Mine — cours, saute, glisse</title>
+<meta name="description" content="Un jeu de course sans fin dans une galerie de mine : évite les rochers, glisse sous les poutres, saute les brèches, ramasse l'or.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --black:#0a0908;
+    --black-2:#14120f;
+    --gold:#d4af5a;
+    --gold-bright:#f3d789;
+    --gold-deep:#8a6a2f;
+    --rock:#4a3a26;
+    --parchment:#ece7dc;
+    --parchment-dim:#b9b2a2;
+    --line:rgba(212,175,90,0.22);
+    --danger:#c25b4a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{
+    height:100%;
+    background:var(--black);
+    color:var(--parchment);
+    font-family:'Space Mono', monospace;
+    overflow:hidden;
+    touch-action:none;
+    -webkit-user-select:none; user-select:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  body{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    min-height:100dvh;
+    background:
+      radial-gradient(900px 600px at 80% 0%, rgba(212,175,90,0.10), transparent 60%),
+      radial-gradient(700px 500px at 10% 100%, rgba(138,106,47,0.12), transparent 55%),
+      var(--black);
+  }
+  h1{ font-family:'Fraunces', serif; font-weight:700; letter-spacing:-0.01em; color:var(--parchment); }
+  .eyebrow{
+    font-size:0.7rem; letter-spacing:0.22em; text-transform:uppercase; color:var(--gold);
+    display:flex; align-items:center; gap:0.7em; margin-bottom:8px; justify-content:center;
+  }
+  .eyebrow::before{ content:""; width:20px; height:1px; background:var(--gold); }
+  .page-title{ font-size:1.5rem; margin-bottom:14px; text-align:center; }
+
+  #game-shell{
+    position:relative;
+    width:min(94vw, 460px);
+    height:min(82dvh, 780px);
+    background:var(--black-2);
+    border:1px solid var(--line);
+    border-radius:8px;
+    overflow:hidden;
+    box-shadow:0 30px 80px rgba(0,0,0,0.55);
+  }
+  canvas{ display:block; width:100%; height:100%; }
+
+  #hud{
+    position:absolute; top:0; left:0; right:0; z-index:5;
+    display:flex; justify-content:space-between; align-items:center;
+    padding:14px 16px;
+    background:linear-gradient(180deg, rgba(10,9,8,0.85), transparent);
+    pointer-events:none;
+  }
+  .hud-stat{ display:flex; flex-direction:column; align-items:center; min-width:64px; }
+  .hud-stat .label{ font-size:0.6rem; letter-spacing:0.14em; color:var(--parchment-dim); text-transform:uppercase; }
+  .hud-stat .value{ font-family:'Fraunces', serif; font-weight:700; font-size:1.25rem; color:var(--gold-bright); }
+
+  /* ===== on-screen controls (also supports swipe anywhere) ===== */
+  #controls{
+    position:absolute; left:0; right:0; bottom:0; z-index:5;
+    display:flex; justify-content:space-between; align-items:flex-end;
+    padding:14px;
+    pointer-events:none;
+  }
+  #controls .side{ display:flex; gap:10px; pointer-events:auto; }
+  #controls .mid{ display:flex; flex-direction:column; gap:8px; align-items:center; pointer-events:auto; }
+  .ctrl-btn{
+    width:52px; height:52px;
+    border-radius:50%;
+    border:1px solid var(--line);
+    background:rgba(20,18,15,0.75);
+    color:var(--gold-bright);
+    font-size:1.3rem;
+    display:flex; align-items:center; justify-content:center;
+    backdrop-filter:blur(3px);
+  }
+  .ctrl-btn:active{ background:rgba(212,175,90,0.28); }
+  .ctrl-btn.wide{ width:64px; }
+
+  /* ===== overlays ===== */
+  .overlay{
+    position:absolute; inset:0; z-index:10;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:32px 28px;
+    background:
+      radial-gradient(600px 400px at 50% 20%, rgba(212,175,90,0.12), transparent 60%),
+      rgba(10,9,8,0.93);
+    backdrop-filter:blur(2px);
+  }
+  .overlay.hidden{ display:none; }
+  .overlay h1{ font-size:clamp(1.5rem, 7vw, 2.1rem); margin:6px 0 10px; }
+  .overlay p{ color:var(--parchment-dim); font-size:0.88rem; max-width:320px; line-height:1.6; margin-bottom:22px; }
+  .overlay .score-line{ font-family:'Fraunces', serif; font-size:2.4rem; color:var(--gold-bright); margin-bottom:4px; }
+  .overlay .best-line{ font-size:0.78rem; color:var(--parchment-dim); margin-bottom:24px; }
+
+  .btn{
+    display:inline-flex; align-items:center; gap:10px;
+    padding:14px 30px;
+    font-family:'Space Mono', monospace; font-weight:700; font-size:0.85rem;
+    letter-spacing:0.05em; text-transform:uppercase;
+    border-radius:2px; border:1px solid var(--gold);
+    background:linear-gradient(135deg, var(--gold-bright), var(--gold) 60%, var(--gold-deep));
+    color:#161208; cursor:pointer;
+    transition:transform .15s ease, filter .15s ease;
+  }
+  .btn:hover{ filter:brightness(1.08); transform:translateY(-1px); }
+  .btn:active{ transform:translateY(0); }
+  .btn:focus-visible{ outline:2px solid var(--gold-bright); outline-offset:3px; }
+
+  .legend{ display:flex; flex-direction:column; gap:6px; margin-top:6px; font-size:0.72rem; color:var(--parchment-dim); }
+
+  footer{ margin-top:14px; font-size:0.68rem; color:var(--parchment-dim); letter-spacing:0.08em; text-align:center; }
+
+  #flash{
+    position:absolute; inset:0; z-index:8; pointer-events:none;
+    background:var(--danger); opacity:0;
+  }
+  #flash.hit{ animation:flashHit .35s ease-out; }
+  @keyframes flashHit{ 0%{ opacity:0.55; } 100%{ opacity:0; } }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration:0.001ms !important; transition-duration:0.001ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<p class="eyebrow">Course sans fin dans la mine</p>
+<h1 class="page-title">Évasion de la Mine</h1>
+
+<div id="game-shell">
+  <div id="hud">
+    <div class="hud-stat"><span class="label">Distance</span><span class="value" id="dist-value">0m</span></div>
+    <div class="hud-stat"><span class="label">Or</span><span class="value" id="gold-value">0</span></div>
+    <div class="hud-stat"><span class="label">Record</span><span class="value" id="best-value">0m</span></div>
+  </div>
+
+  <canvas id="canvas"></canvas>
+  <div id="flash"></div>
+
+  <div id="controls">
+    <div class="side">
+      <button class="ctrl-btn" id="btn-left" aria-label="Gauche">◀</button>
+    </div>
+    <div class="mid">
+      <button class="ctrl-btn" id="btn-jump" aria-label="Sauter">▲</button>
+      <button class="ctrl-btn" id="btn-slide" aria-label="Glisser">▼</button>
+    </div>
+    <div class="side">
+      <button class="ctrl-btn" id="btn-right" aria-label="Droite">▶</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="start-overlay">
+    <p class="eyebrow" style="justify-content:center;">Chercheur d'or en fuite</p>
+    <h1>Évasion de la Mine</h1>
+    <p>La galerie s'effondre derrière toi. Change de voie pour éviter les rochers, saute les brèches, glisse sous les poutres — et ramasse l'or au passage.</p>
+    <button class="btn" id="start-btn">Courir</button>
+    <div class="legend">
+      <span>◀ ▶ ou glisser latéral — changer de voie</span>
+      <span>▲ ou glisser vers le haut — sauter</span>
+      <span>▼ ou glisser vers le bas — glisser</span>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="end-overlay">
+    <p class="eyebrow" style="justify-content:center;">Galerie effondrée</p>
+    <div class="score-line" id="final-dist">0m</div>
+    <div class="best-line" id="final-best">Record : 0m</div>
+    <button class="btn" id="restart-btn">Rejouer</button>
+  </div>
+</div>
+
+<footer>Fonctionne hors-ligne · aucune donnée envoyée · record gardé sur cet appareil</footer>
+
+<script>
+(() => {
+  const shell = document.getElementById('game-shell');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const distEl = document.getElementById('dist-value');
+  const goldEl = document.getElementById('gold-value');
+  const bestEl = document.getElementById('best-value');
+  const startOverlay = document.getElementById('start-overlay');
+  const endOverlay = document.getElementById('end-overlay');
+  const startBtn = document.getElementById('start-btn');
+  const restartBtn = document.getElementById('restart-btn');
+  const finalDistEl = document.getElementById('final-dist');
+  const finalBestEl = document.getElementById('final-best');
+  const flashEl = document.getElementById('flash');
+  const btnLeft = document.getElementById('btn-left');
+  const btnRight = document.getElementById('btn-right');
+  const btnJump = document.getElementById('btn-jump');
+  const btnSlide = document.getElementById('btn-slide');
+
+  const BEST_KEY = 'evasion-mine-best';
+  let best = Number(localStorage.getItem(BEST_KEY) || 0);
+  bestEl.textContent = best + 'm';
+
+  let dpr = Math.max(1, window.devicePixelRatio || 1);
+  let W = 0, H = 0, horizonY = 0, groundY = 0, centerX = 0;
+
+  function resize(){
+    const rect = shell.getBoundingClientRect();
+    W = rect.width; H = rect.height;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    horizonY = H * 0.30;
+    groundY = H * 0.90;
+    centerX = W / 2;
+  }
+  window.addEventListener('resize', resize);
+
+  const FOCAL = 5.2;
+  const ZFAR = 34;
+  const LANE_HALF_GROUND_RATIO = 0.30;
+  const LANE_HALF_HORIZON = 10;
+
+  function persp(z){ return FOCAL / (FOCAL + z); }
+  function laneX(lane, p){
+    const groundHalf = W * LANE_HALF_GROUND_RATIO;
+    const half = LANE_HALF_HORIZON + (groundHalf - LANE_HALF_HORIZON) * p;
+    return centerX + lane * half;
+  }
+  function screenY(p){ return horizonY + (groundY - horizonY) * p; }
+
+  let running = false;
+  let rafId = null;
+  let lastTs = 0;
+
+  let distance = 0;
+  let goldCount = 0;
+  let baseSpeed = 9;
+  let speed = baseSpeed;
+  let obstacles = [];
+  let particles = [];
+  let spawnZ = ZFAR;
+
+  let playerLane = 0;
+  let playerLaneVisual = 0;
+  let isJumping = false, jumpT = 0;
+  let isSliding = false, slideT = 0;
+  const JUMP_DUR = 0.62;
+  const SLIDE_DUR = 0.55;
+  const JUMP_H = 0.62;
+
+  function rand(a,b){ return a + Math.random()*(b-a); }
+  function choice(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+
+  function reset(){
+    distance = 0; goldCount = 0;
+    speed = baseSpeed;
+    obstacles = [];
+    particles = [];
+    spawnZ = ZFAR;
+    playerLane = 0; playerLaneVisual = 0;
+    isJumping = false; jumpT = 0;
+    isSliding = false; slideT = 0;
+    distEl.textContent = '0m';
+    goldEl.textContent = '0';
+  }
+
+  function spawnRow(){
+    const p = Math.random();
+    if (p < 0.30){
+      const lane = choice([-1,0,1]);
+      obstacles.push({ z: ZFAR, lane, type:'rock' });
+    } else if (p < 0.55){
+      const lane = choice([-1,0,1]);
+      obstacles.push({ z: ZFAR, lane, type:'beam' });
+    } else if (p < 0.78){
+      const lane = choice([-1,0,1]);
+      obstacles.push({ z: ZFAR, lane, type:'gap' });
+    } else {
+      const lane = choice([-1,0,1]);
+      const count = Math.floor(rand(2,5));
+      for (let i=0;i<count;i++){
+        obstacles.push({ z: ZFAR + i*1.6, lane, type:'coin' });
+      }
+    }
+  }
+
+  function doJump(){
+    if (isJumping || isSliding) return;
+    isJumping = true; jumpT = 0;
+  }
+  function doSlide(){
+    if (isSliding || isJumping) return;
+    isSliding = true; slideT = 0;
+  }
+  function moveLane(dir){
+    playerLane = Math.max(-1, Math.min(1, playerLane + dir));
+  }
+
+  // ===== input: keyboard =====
+  window.addEventListener('keydown', (e) => {
+    if (!running) return;
+    if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') moveLane(-1);
+    else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') moveLane(1);
+    else if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w' || e.key === ' ') doJump();
+    else if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') doSlide();
+  });
+
+  // ===== input: on-screen buttons =====
+  function bindBtn(el, fn){
+    el.addEventListener('click', fn);
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); fn(); }, {passive:false});
+  }
+  bindBtn(btnLeft, () => moveLane(-1));
+  bindBtn(btnRight, () => moveLane(1));
+  bindBtn(btnJump, doJump);
+  bindBtn(btnSlide, doSlide);
+
+  // ===== input: swipe anywhere on canvas =====
+  let touchStartX = 0, touchStartY = 0, touchActive = false;
+  canvas.addEventListener('touchstart', (e) => {
+    if (!running) return;
+    const t = e.touches[0];
+    touchStartX = t.clientX; touchStartY = t.clientY; touchActive = true;
+  }, {passive:true});
+  canvas.addEventListener('touchend', (e) => {
+    if (!running || !touchActive) return;
+    touchActive = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStartX;
+    const dy = t.clientY - touchStartY;
+    if (Math.abs(dx) > Math.abs(dy)){
+      if (Math.abs(dx) > 28) moveLane(dx > 0 ? 1 : -1);
+    } else {
+      if (dy < -28) doJump();
+      else if (dy > 28) doSlide();
+    }
+  }, {passive:true});
+
+  function drawTunnel(){
+    ctx.fillStyle = '#0d0a07';
+    ctx.fillRect(0,0,W,H);
+
+    // side walls converging to horizon
+    const wallGrad = ctx.createLinearGradient(0,horizonY,0,groundY);
+    wallGrad.addColorStop(0, '#1c150c');
+    wallGrad.addColorStop(1, '#241c11');
+    ctx.fillStyle = wallGrad;
+    ctx.beginPath();
+    ctx.moveTo(centerX - LANE_HALF_HORIZON*3, horizonY);
+    ctx.lineTo(0, groundY);
+    ctx.lineTo(0, H);
+    ctx.lineTo(W*0.5, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(centerX + LANE_HALF_HORIZON*3, horizonY);
+    ctx.lineTo(W, groundY);
+    ctx.lineTo(W, H);
+    ctx.lineTo(W*0.5, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // ground
+    const groundGrad = ctx.createLinearGradient(0,horizonY,0,H);
+    groundGrad.addColorStop(0, '#171009');
+    groundGrad.addColorStop(1, '#0a0805');
+    ctx.fillStyle = groundGrad;
+    ctx.beginPath();
+    ctx.moveTo(centerX - LANE_HALF_HORIZON*3, horizonY);
+    ctx.lineTo(centerX + LANE_HALF_HORIZON*3, horizonY);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // lane divider lines
+    ctx.strokeStyle = 'rgba(212,175,90,0.18)';
+    ctx.lineWidth = 1.5;
+    for (const lane of [-0.5, 0.5]){
+      ctx.beginPath();
+      ctx.moveTo(laneX(lane*2, 0.02), horizonY+2);
+      ctx.lineTo(laneX(lane*2, 1), groundY);
+      ctx.stroke();
+    }
+
+    // receding cross-ties for speed sensation
+    const tieOffset = (distance * 6) % 1;
+    for (let i=0;i<10;i++){
+      const t = (i + tieOffset) / 10;
+      const p = t*t;
+      const y = screenY(p);
+      const half = (W*LANE_HALF_GROUND_RATIO*3 - LANE_HALF_HORIZON*3) * p + LANE_HALF_HORIZON*3;
+      ctx.strokeStyle = `rgba(212,175,90,${0.05 + 0.05*p})`;
+      ctx.lineWidth = 1 + p*2;
+      ctx.beginPath();
+      ctx.moveTo(centerX-half, y);
+      ctx.lineTo(centerX+half, y);
+      ctx.stroke();
+    }
+
+    // vault/arch at horizon for depth
+    ctx.fillStyle = '#050403';
+    ctx.beginPath();
+    ctx.ellipse(centerX, horizonY, LANE_HALF_HORIZON*3.2, 14, 0, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  function drawObstacle(o){
+    const p = persp(o.z);
+    if (p < 0.02 || p > 1.05) return;
+    const x = laneX(o.lane, p);
+    const y = screenY(p);
+    const scale = p;
+
+    if (o.type === 'rock'){
+      const w = 46*scale, h = 60*scale;
+      const grad = ctx.createLinearGradient(x-w/2,y-h,x+w/2,y);
+      grad.addColorStop(0, '#7a6547');
+      grad.addColorStop(1, '#241c11');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(x-w/2, y);
+      ctx.lineTo(x-w*0.4, y-h);
+      ctx.lineTo(x+w*0.35, y-h*0.85);
+      ctx.lineTo(x+w/2, y);
+      ctx.closePath();
+      ctx.fill();
+    } else if (o.type === 'beam'){
+      const w = 78*scale, h = 12*scale;
+      const beamY = y - 46*scale;
+      ctx.fillStyle = '#5c4629';
+      ctx.fillRect(x-w/2, beamY-h/2, w, h);
+      ctx.fillStyle = '#2c2115';
+      ctx.fillRect(x-w/2, beamY-h/2, 6*scale, h);
+      ctx.fillRect(x+w/2-6*scale, beamY-h/2, 6*scale, h);
+      ctx.strokeStyle = 'rgba(212,175,90,0.35)';
+      ctx.lineWidth = Math.max(1, 1.5*scale);
+      ctx.strokeRect(x-w/2, beamY-h/2, w, h);
+      // support posts
+      ctx.fillStyle = '#241c11';
+      ctx.fillRect(x-w/2+2*scale, beamY, 5*scale, y-beamY);
+      ctx.fillRect(x+w/2-7*scale, beamY, 5*scale, y-beamY);
+    } else if (o.type === 'gap'){
+      const w = 70*scale, h = 10*scale;
+      ctx.fillStyle = '#050403';
+      ctx.beginPath();
+      ctx.ellipse(x, y, w/2, h, 0, 0, Math.PI*2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(212,175,90,0.25)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    } else if (o.type === 'coin'){
+      const r = 12*scale;
+      const bob = Math.sin(o.z*2) * 4*scale;
+      const cy = y - 30*scale + bob;
+      const grad = ctx.createRadialGradient(x-r*0.3, cy-r*0.3, 1, x, cy, r);
+      grad.addColorStop(0, '#f3d789');
+      grad.addColorStop(1, '#8a6a2f');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(x, cy, r, r, 0, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  function drawPlayer(){
+    const p = 1;
+    const x = laneX(playerLaneVisual, p);
+    let y = screenY(p);
+    let squish = 1;
+
+    if (isJumping){
+      y -= Math.sin(jumpT/JUMP_DUR * Math.PI) * H * JUMP_H * 0.32;
+    }
+    if (isSliding){
+      squish = 0.55;
+    }
+
+    const bodyH = 74 * squish;
+    const bodyW = 30;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(0, 4, bodyW*0.55, 8, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // legs (simple run cycle wedge)
+    const runPhase = Math.sin(distance*14) * 10;
+    ctx.strokeStyle = '#3a2f20';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-6, -bodyH*0.32);
+    ctx.lineTo(-6 + runPhase*0.4, 2);
+    ctx.moveTo(6, -bodyH*0.32);
+    ctx.lineTo(6 - runPhase*0.4, 2);
+    ctx.stroke();
+
+    // body
+    const grad = ctx.createLinearGradient(0,-bodyH,0,0);
+    grad.addColorStop(0, '#e9c374');
+    grad.addColorStop(1, '#8a6a2f');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(-bodyW/2, -bodyH*0.28);
+    ctx.lineTo(-bodyW*0.4, -bodyH);
+    ctx.lineTo(bodyW*0.4, -bodyH);
+    ctx.lineTo(bodyW/2, -bodyH*0.28);
+    ctx.closePath();
+    ctx.fill();
+
+    // head
+    ctx.fillStyle = '#ece7dc';
+    ctx.beginPath();
+    ctx.arc(0, -bodyH - 10, 11, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawParticles(){
+    for (const pt of particles){
+      ctx.globalAlpha = Math.max(pt.life, 0);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 3, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function spawnBurst(x, y, color, n){
+    for (let i=0;i<n;i++){
+      const a = rand(0, Math.PI*2);
+      const sp = rand(60,180);
+      particles.push({ x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, life:1, color });
+    }
+  }
+
+  function checkCollision(o){
+    const near = o.z < 1.1 && o.z > -0.6;
+    if (!near) return false;
+    if (o.lane !== playerLane) return false;
+
+    if (o.type === 'coin'){
+      goldCount += 1;
+      goldEl.textContent = goldCount;
+      const p = persp(Math.max(o.z,0));
+      spawnBurst(laneX(o.lane,p), screenY(p)-30*p, '#f3d789', 8);
+      return 'collect';
+    }
+    if (o.type === 'rock'){
+      return true;
+    }
+    if (o.type === 'beam'){
+      return !isSliding;
+    }
+    if (o.type === 'gap'){
+      return !isJumping;
+    }
+    return false;
+  }
+
+  function update(dt){
+    distance += speed * dt * 0.6;
+    distEl.textContent = Math.floor(distance) + 'm';
+    speed = baseSpeed + Math.min(10, distance * 0.02);
+
+    playerLaneVisual += (playerLane - playerLaneVisual) * Math.min(1, dt*10);
+
+    if (isJumping){
+      jumpT += dt;
+      if (jumpT >= JUMP_DUR){ isJumping = false; jumpT = 0; }
+    }
+    if (isSliding){
+      slideT += dt;
+      if (slideT >= SLIDE_DUR){ isSliding = false; slideT = 0; }
+    }
+
+    spawnZ -= speed * dt;
+    if (spawnZ <= 0){
+      spawnRow();
+      spawnZ = rand(9, 13);
+    }
+
+    for (const o of obstacles){
+      if (o._done) continue;
+      o.z -= speed * dt;
+      const result = checkCollision(o);
+      if (result === 'collect'){ o._done = true; }
+      else if (result === true){ triggerGameOver(); return; }
+    }
+    obstacles = obstacles.filter(o => !o._done && o.z > -2);
+
+    for (const pt of particles){
+      pt.x += pt.vx*dt; pt.y += pt.vy*dt; pt.vy += 300*dt; pt.life -= dt*1.6;
+    }
+    particles = particles.filter(pt => pt.life > 0);
+  }
+
+  function render(){
+    drawTunnel();
+    const sorted = [...obstacles].sort((a,b) => b.z - a.z);
+    for (const o of sorted) drawObstacle(o);
+    drawPlayer();
+    drawParticles();
+  }
+
+  function loop(ts){
+    if (!running) return;
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(0.033, (ts-lastTs)/1000);
+    lastTs = ts;
+    update(dt);
+    if (!running) return;
+    render();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function startGame(){
+    resize();
+    reset();
+    startOverlay.classList.add('hidden');
+    endOverlay.classList.add('hidden');
+    running = true;
+    lastTs = 0;
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function triggerGameOver(){
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    flashEl.classList.remove('hit'); void flashEl.offsetWidth; flashEl.classList.add('hit');
+    const finalDist = Math.floor(distance);
+    if (finalDist > best){
+      best = finalDist;
+      localStorage.setItem(BEST_KEY, String(best));
+    }
+    bestEl.textContent = best + 'm';
+    finalDistEl.textContent = finalDist + 'm';
+    finalBestEl.textContent = 'Record : ' + best + 'm · Or ramassé : ' + goldCount;
+    setTimeout(() => endOverlay.classList.remove('hidden'), 260);
+  }
+
+  startBtn.addEventListener('click', startGame);
+  restartBtn.addEventListener('click', startGame);
+
+  resize();
+  drawTunnel();
+})();
+</script>
+</body>
+</html>
